@@ -1,0 +1,9 @@
+﻿Variable,Rol,Tipo,Descripción
+sin_agua (SH42),Objetivo,Binaria,1 = no tiene agua todo el día
+HV201,Predictora,Categórica,Fuente de agua para beber
+HV025,Predictora,Categórica,Urbano o rural
+HV024,Predictora,Categórica,Región
+HV270,Predictora,Categórica,Índice de riqueza (1 a 5)
+HV040,Predictora,Numérica,Altitud (m s. n. m.)
+HV009,Predictora,Numérica,Personas en el hogar
+HV001,Grupo,Identificador,Conglomerado
