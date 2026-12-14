@@ -1,0 +1,7 @@
+Validación,Modelo,AUC,AUC (desv.),Exactitud balanceada,Exactitud balanceada (desv.),Sensibilidad,Sensibilidad (desv.),Precisión,Precisión (desv.),AUC Puno
+Estratificada,Regresión logística,0.7683,0.0089,0.7076,0.008,0.6016,0.0159,0.7271,0.0115,0.7672
+Estratificada,Árbol de decisión,0.8155,0.0096,0.7536,0.0094,0.6941,0.0234,0.7548,0.0207,0.8462
+Estratificada,Random Forest,0.8344,0.0065,0.7545,0.007,0.6679,0.0122,0.7763,0.012,0.8818
+Agrupada,Regresión logística,0.7647,0.0161,0.7058,0.0198,0.5998,0.0281,0.725,0.0419,0.7451
+Agrupada,Árbol de decisión,0.7651,0.0229,0.7038,0.0194,0.6063,0.0773,0.7201,0.0508,0.7828
+Agrupada,Random Forest,0.7899,0.0157,0.7281,0.0128,0.6171,0.0266,0.76,0.0346,0.7796
