@@ -1,0 +1,788 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Puno sin agua: validación cruzada</title><style>body{margin:0;background:#fcfcfb;color:#1f1f1e;font:16px/1.65 system-ui,sans-serif}
+header,main,nav{max-width:860px;margin:auto;padding:0 18px}header{padding-top:36px}
+h1{line-height:1.2}h2{margin-top:48px;border-bottom:3px solid #eb6834;padding-bottom:6px}
+nav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}a{color:#1c5cab}
+img{max-width:100%;height:auto;border:1px solid #e4e3df;border-radius:6px;background:#fff}
+figure{margin:24px 0 8px}.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{border-bottom:1px solid #e4e3df;padding:6px 10px;text-align:left}th{background:#f1f0ec}
+blockquote,.resumen{border-left:4px solid #2a78d6;margin:16px 0;padding:8px 16px;background:#eef4fc}
+pre{background:#f1f0ec;padding:14px;overflow-x:auto;border-radius:6px}footer{text-align:center;margin:40px;font-size:13px}</style></head><body>
+<header><h1>Puno sin agua las 24 horas: predicción con validación cruzada (ENDES 2025)</h1>
+<p>Zulema Yasmile Luque Cornejo · Ingeniería Estadística e Informática · UNA Puno · Ciencia de Datos 2026-II</p>
+<div class="resumen"><b>Resumen.</b> Con 29,514 hogares de la ENDES 2025 se predijo la falta de agua para beber
+durante todo el día. La validación estratificada dio un AUC de 0,834 con Random Forest y la agrupada
+por conglomerado 0,790; la diferencia muestra que mezclar vecinos produce una estimación optimista.</div>
+<p><a href="https://github.com/zuleeex/agua-puno-cv">Ver código y datos en GitHub</a></p></header>
+<nav><a href="#problema">1. Problema</a><a href="#datos">2. Datos</a><a href="#exploracion">3. Análisis exploratorio</a><a href="#metodo">4. Método</a><a href="#holdout">5. Holdout: una sola partición</a><a href="#resultados">6. Resultados de la validación cruzada</a><a href="#sobreajuste">7. Subajuste y sobreajuste</a><a href="#k">8. ¿Cuántos pliegues usar?</a><a href="#umbral">9. Umbral de decisión</a><a href="#regiones">10. Desempeño por región</a><a href="#conclusiones">11. Conclusiones</a><a href="#reproducir">12. Cómo reproducirlo</a><a href="#referencias">Referencias</a></nav><main><section id="problema"><h2>1. Problema</h2>
+<p>No tener agua durante todo el día afecta la higiene, la salud y la organización del hogar.
+Este trabajo predice qué hogares no tienen agua para beber todo el día y responde:</p>
+<blockquote>¿La validación cruzada estratificada y la agrupada por conglomerado estiman el mismo desempeño?</blockquote>
+<p>El análisis usa todo el Perú y toma a <b>Puno</b> como caso de interés.</p></section><section id="datos"><h2>2. Datos</h2>
+<p>Encuesta Demográfica y de Salud Familiar (ENDES) 2025 del INEI, módulos RECH0 y RECH23,
+unidos por el identificador del hogar.</p><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Etapa</th>
+      <th>Hogares</th>
+      <th>Excluidos</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Hogares unidos</td>
+      <td>37331</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Entrevista completa</td>
+      <td>33569</td>
+      <td>3762</td>
+    </tr>
+    <tr>
+      <td>Con respuesta en SH42</td>
+      <td>29514</td>
+      <td>4055</td>
+    </tr>
+  </tbody>
+</table></div>
+<p>La muestra final tiene <b>29,514 hogares</b> en 3,147 conglomerados.
+La pregunta solo se hizo a algunos tipos de fuente (red pública, agua embotellada u otra),
+así que las conclusiones no abarcan río, pozo ni camión cisterna.</p>
+<h3>Variables</h3><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Variable</th>
+      <th>Rol</th>
+      <th>Tipo</th>
+      <th>Descripción</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>sin_agua (SH42)</td>
+      <td>Objetivo</td>
+      <td>Binaria</td>
+      <td>1 = no tiene agua todo el día</td>
+    </tr>
+    <tr>
+      <td>HV201</td>
+      <td>Predictora</td>
+      <td>Categórica</td>
+      <td>Fuente de agua para beber</td>
+    </tr>
+    <tr>
+      <td>HV025</td>
+      <td>Predictora</td>
+      <td>Categórica</td>
+      <td>Urbano o rural</td>
+    </tr>
+    <tr>
+      <td>HV024</td>
+      <td>Predictora</td>
+      <td>Categórica</td>
+      <td>Región</td>
+    </tr>
+    <tr>
+      <td>HV270</td>
+      <td>Predictora</td>
+      <td>Categórica</td>
+      <td>Índice de riqueza (1 a 5)</td>
+    </tr>
+    <tr>
+      <td>HV040</td>
+      <td>Predictora</td>
+      <td>Numérica</td>
+      <td>Altitud (m s. n. m.)</td>
+    </tr>
+    <tr>
+      <td>HV009</td>
+      <td>Predictora</td>
+      <td>Numérica</td>
+      <td>Personas en el hogar</td>
+    </tr>
+    <tr>
+      <td>HV001</td>
+      <td>Grupo</td>
+      <td>Identificador</td>
+      <td>Conglomerado</td>
+    </tr>
+  </tbody>
+</table></div></section><section id="exploracion"><h2>3. Análisis exploratorio</h2><figure><img src="figuras/01_puno_vs_peru.png" alt="Puno frente al Perú"><figcaption><b>Puno frente al Perú.</b></figcaption></figure><p><b>Qué se ve:</b> En Puno el 56 % no tiene agua todo el día, frente al 41 % nacional. En zona urbana de Puno es 80 % y en zona rural 21 %.</p><p><b>Qué significa:</b> En Puno el problema se concentra en las ciudades. Los porcentajes usan el factor de ponderación.</p><figure><img src="figuras/02_regiones.png" alt="Comparación entre regiones"><figcaption><b>Comparación entre regiones.</b></figcaption></figure><p><b>Qué se ve:</b> Las barras ordenan las regiones; Puno está resaltado y la línea marca el promedio nacional.</p><p><b>Qué significa:</b> La falta de agua cambia mucho según la región, por eso la región ayuda a predecir.</p><figure><img src="figuras/03_riqueza.png" alt="Falta de agua según riqueza"><figcaption><b>Falta de agua según riqueza.</b></figcaption></figure><p><b>Qué se ve:</b> En el Perú es mayor en los niveles pobre y medio. En Puno sube con el nivel de riqueza.</p><p><b>Qué significa:</b> Es una asociación, no una causa: en Puno los niveles altos son urbanos y tienen pocos hogares.</p><h3>Por categoría</h3><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Variable</th>
+      <th>Categoría</th>
+      <th>n Perú</th>
+      <th>% Perú</th>
+      <th>n Puno</th>
+      <th>% Puno</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Área</td>
+      <td>Urbano</td>
+      <td>20018</td>
+      <td>44.1</td>
+      <td>360</td>
+      <td>79.8</td>
+    </tr>
+    <tr>
+      <td>Área</td>
+      <td>Rural</td>
+      <td>9496</td>
+      <td>30.3</td>
+      <td>386</td>
+      <td>20.5</td>
+    </tr>
+    <tr>
+      <td>Riqueza</td>
+      <td>Más pobre</td>
+      <td>8481</td>
+      <td>34.5</td>
+      <td>365</td>
+      <td>24.1</td>
+    </tr>
+    <tr>
+      <td>Riqueza</td>
+      <td>Pobre</td>
+      <td>7228</td>
+      <td>54.5</td>
+      <td>172</td>
+      <td>64.4</td>
+    </tr>
+    <tr>
+      <td>Riqueza</td>
+      <td>Medio</td>
+      <td>5847</td>
+      <td>53.1</td>
+      <td>134</td>
+      <td>84.3</td>
+    </tr>
+    <tr>
+      <td>Riqueza</td>
+      <td>Rico</td>
+      <td>4486</td>
+      <td>39.4</td>
+      <td>59</td>
+      <td>87.1</td>
+    </tr>
+    <tr>
+      <td>Riqueza</td>
+      <td>Más rico</td>
+      <td>3472</td>
+      <td>25.7</td>
+      <td>16</td>
+      <td>98.2</td>
+    </tr>
+    <tr>
+      <td>Fuente</td>
+      <td>Red dentro de la vivienda</td>
+      <td>21819</td>
+      <td>37.5</td>
+      <td>664</td>
+      <td>54.8</td>
+    </tr>
+    <tr>
+      <td>Fuente</td>
+      <td>Red fuera de la vivienda</td>
+      <td>1428</td>
+      <td>44.4</td>
+      <td>75</td>
+      <td>63.3</td>
+    </tr>
+    <tr>
+      <td>Fuente</td>
+      <td>Pilón o grifo público</td>
+      <td>475</td>
+      <td>64.3</td>
+      <td>2</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <td>Fuente</td>
+      <td>Agua embotellada</td>
+      <td>5750</td>
+      <td>57.1</td>
+      <td>5</td>
+      <td>76.4</td>
+    </tr>
+    <tr>
+      <td>Fuente</td>
+      <td>Otra</td>
+      <td>42</td>
+      <td>18.4</td>
+      <td>0</td>
+      <td>-</td>
+    </tr>
+  </tbody>
+</table></div><p>Las cifras con menos de 30 hogares son poco confiables.</p><h3>Variables numéricas</h3><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Ámbito</th>
+      <th>Variable</th>
+      <th>Grupo</th>
+      <th>n</th>
+      <th>Media</th>
+      <th>Mediana</th>
+      <th>Desv.</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Perú</td>
+      <td>Altitud</td>
+      <td>Con agua</td>
+      <td>16172</td>
+      <td>1666.8</td>
+      <td>1469.0</td>
+      <td>1421.6</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>Altitud</td>
+      <td>Sin agua</td>
+      <td>13342</td>
+      <td>1101.3</td>
+      <td>271.0</td>
+      <td>1398.2</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>Personas en el hogar</td>
+      <td>Con agua</td>
+      <td>16172</td>
+      <td>3.8</td>
+      <td>4.0</td>
+      <td>1.8</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>Personas en el hogar</td>
+      <td>Sin agua</td>
+      <td>13342</td>
+      <td>4.1</td>
+      <td>4.0</td>
+      <td>1.8</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>Altitud</td>
+      <td>Con agua</td>
+      <td>389</td>
+      <td>3623.5</td>
+      <td>3883.0</td>
+      <td>906.7</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>Altitud</td>
+      <td>Sin agua</td>
+      <td>357</td>
+      <td>3864.3</td>
+      <td>3854.0</td>
+      <td>242.8</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>Personas en el hogar</td>
+      <td>Con agua</td>
+      <td>389</td>
+      <td>2.8</td>
+      <td>3.0</td>
+      <td>1.5</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>Personas en el hogar</td>
+      <td>Sin agua</td>
+      <td>357</td>
+      <td>3.4</td>
+      <td>3.0</td>
+      <td>1.5</td>
+    </tr>
+  </tbody>
+</table></div><p>Se comparan hogares con y sin agua. En el Perú, los hogares sin agua están en zonas de menor altitud (mediana mucho más baja); el número de personas casi no cambia.</p></section><section id="metodo"><h2>4. Método</h2>
+<table><tr><th>Etapa</th><th>Qué se hizo</th><th>Script</th></tr>
+<tr><td>Carga y unión</td><td>Unir RECH0 y RECH23</td><td>01</td></tr>
+<tr><td>Limpieza</td><td>Entrevistas completas y respuesta válida</td><td>02</td></tr>
+<tr><td>Exploración</td><td>Porcentajes ponderados y gráficos</td><td>03</td></tr>
+<tr><td>Holdout</td><td>20 particiones 70/30</td><td>04</td></tr>
+<tr><td>Validación cruzada</td><td>Anidada, estratificada y agrupada</td><td>05 y 06</td></tr>
+<tr><td>Análisis complementario</td><td>Sobreajuste, k, umbral y regiones</td><td>07</td></tr></table>
+<p><b>Modelos:</b> regresión logística, árbol de decisión y Random Forest.</p>
+<p><b>Validación cruzada de k pliegues:</b> los datos se dividen en k partes; se entrena con k−1 y se
+valida con la restante, repitiendo k veces.</p>
+<p><b>Estratificada:</b> conserva la proporción de clases. <b>Agrupada:</b> además deja cada conglomerado
+completo en un solo pliegue. <b>Anidada:</b> un ciclo interno elige los parámetros y uno externo evalúa.</p>
+<p><b>Fuga de información:</b> la codificación y el escalado van dentro de un Pipeline.</p><figure><img src="figuras/00_esquema_validacion.png" alt="Cómo se dividen los datos"><figcaption><b>Cómo se dividen los datos.</b></figcaption></figure><p><b>Qué se ve:</b> La estratificada reparte hogares de una misma zona entre entrenamiento y validación; la agrupada envía zonas completas.</p><p><b>Qué significa:</b> Solo la agrupada prueba el modelo en lugares que nunca vio.</p></section><section id="holdout"><h2>5. Holdout: una sola partición</h2><figure><img src="figuras/04_holdout.png" alt="Holdout repetido"><figcaption><b>Holdout repetido.</b></figcaption></figure><p><b>Qué se ve:</b> Cada punto es el AUC de una partición distinta.</p><p><b>Qué significa:</b> El resultado depende del azar del corte. La variación es pequeña porque la muestra es grande, pero el holdout aleatorio también mezcla vecinos.</p></section><section id="resultados"><h2>6. Resultados de la validación cruzada</h2><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Validación</th>
+      <th>Modelo</th>
+      <th>AUC</th>
+      <th>AUC (desv.)</th>
+      <th>Exactitud balanceada</th>
+      <th>Sensibilidad</th>
+      <th>Precisión</th>
+      <th>AUC Puno</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Estratificada</td>
+      <td>Regresión logística</td>
+      <td>0.768</td>
+      <td>0.009</td>
+      <td>0.708</td>
+      <td>0.602</td>
+      <td>0.727</td>
+      <td>0.767</td>
+    </tr>
+    <tr>
+      <td>Estratificada</td>
+      <td>Árbol de decisión</td>
+      <td>0.816</td>
+      <td>0.010</td>
+      <td>0.754</td>
+      <td>0.694</td>
+      <td>0.755</td>
+      <td>0.846</td>
+    </tr>
+    <tr>
+      <td>Estratificada</td>
+      <td>Random Forest</td>
+      <td>0.834</td>
+      <td>0.006</td>
+      <td>0.754</td>
+      <td>0.668</td>
+      <td>0.776</td>
+      <td>0.882</td>
+    </tr>
+    <tr>
+      <td>Agrupada</td>
+      <td>Regresión logística</td>
+      <td>0.765</td>
+      <td>0.016</td>
+      <td>0.706</td>
+      <td>0.600</td>
+      <td>0.725</td>
+      <td>0.745</td>
+    </tr>
+    <tr>
+      <td>Agrupada</td>
+      <td>Árbol de decisión</td>
+      <td>0.765</td>
+      <td>0.023</td>
+      <td>0.704</td>
+      <td>0.606</td>
+      <td>0.720</td>
+      <td>0.783</td>
+    </tr>
+    <tr>
+      <td>Agrupada</td>
+      <td>Random Forest</td>
+      <td>0.790</td>
+      <td>0.016</td>
+      <td>0.728</td>
+      <td>0.617</td>
+      <td>0.760</td>
+      <td>0.780</td>
+    </tr>
+  </tbody>
+</table></div><figure><img src="figuras/05_auc_pliegues.png" alt="AUC en cada pliegue"><figcaption><b>AUC en cada pliegue.</b></figcaption></figure><p><b>Qué se ve:</b> Random Forest pasa de 0,834 (estratificada) a 0,790 (agrupada).</p><p><b>Qué significa:</b> La estratificada es optimista. Para zonas nuevas, la estimación adecuada es la agrupada.</p><figure><img src="figuras/06_roc.png" alt="Curvas ROC"><figcaption><b>Curvas ROC.</b></figcaption></figure><p><b>Qué se ve:</b> En Puno el AUC baja de 0,882 a 0,780.</p><p><b>Qué significa:</b> La curva más cercana a la esquina superior izquierda separa mejor las dos clases.</p><figure><img src="figuras/07_confusion.png" alt="Matriz de confusión"><figcaption><b>Matriz de confusión.</b></figcaption></figure><p><b>Qué se ve:</b> Aciertos en la diagonal y errores fuera de ella (Random Forest, validación agrupada).</p><p><b>Qué significa:</b> Sirve para ver cuántos hogares sin agua quedan sin detectar.</p><figure><img src="figuras/08_importancia.png" alt="Importancia de variables"><figcaption><b>Importancia de variables.</b></figcaption></figure><p><b>Qué se ve:</b> Región, altitud y área urbana o rural son las que más pesan.</p><p><b>Qué significa:</b> Al desordenarlas el modelo empeora más. Indica asociación, no causa.</p></section><section id="sobreajuste"><h2>7. Subajuste y sobreajuste</h2><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Profundidad</th>
+      <th>Entrenamiento</th>
+      <th>Estratificada</th>
+      <th>Agrupada</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>0.623</td>
+      <td>0.623</td>
+      <td>0.622</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>0.705</td>
+      <td>0.705</td>
+      <td>0.705</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>0.736</td>
+      <td>0.736</td>
+      <td>0.732</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>0.782</td>
+      <td>0.779</td>
+      <td>0.766</td>
+    </tr>
+    <tr>
+      <td>8</td>
+      <td>0.819</td>
+      <td>0.801</td>
+      <td>0.765</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td>0.876</td>
+      <td>0.816</td>
+      <td>0.736</td>
+    </tr>
+    <tr>
+      <td>16</td>
+      <td>0.927</td>
+      <td>0.808</td>
+      <td>0.703</td>
+    </tr>
+    <tr>
+      <td>20</td>
+      <td>0.963</td>
+      <td>0.801</td>
+      <td>0.681</td>
+    </tr>
+    <tr>
+      <td>25</td>
+      <td>0.985</td>
+      <td>0.785</td>
+      <td>0.667</td>
+    </tr>
+  </tbody>
+</table></div><figure><img src="figuras/09_sobreajuste.png" alt="AUC según la profundidad del árbol"><figcaption><b>AUC según la profundidad del árbol.</b></figcaption></figure><p><b>Qué se ve:</b> La validación agrupada es máxima con profundidad 5 (0,766). Con profundidad 25 el entrenamiento llega a 0,985 y la agrupada cae a 0,667.</p><p><b>Qué significa:</b> Un árbol muy simple no aprende (subajuste) y uno muy profundo memoriza (sobreajuste). La validación estratificada disimula parte del problema.</p></section><section id="k"><h2>8. ¿Cuántos pliegues usar?</h2><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>k</th>
+      <th>Datos para entrenar</th>
+      <th>AUC medio</th>
+      <th>Desviación</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>3</td>
+      <td>67%</td>
+      <td>0.788</td>
+      <td>0.012</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>80%</td>
+      <td>0.788</td>
+      <td>0.015</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>90%</td>
+      <td>0.790</td>
+      <td>0.016</td>
+    </tr>
+  </tbody>
+</table></div>
+<p><b>Qué significa:</b> el AUC medio va de 0,788 a 0,790.
+En estos datos importa más <i>cómo</i> se divide que el valor de k.</p></section><section id="umbral"><h2>9. Umbral de decisión</h2><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Ámbito</th>
+      <th>Umbral</th>
+      <th>VP</th>
+      <th>FN</th>
+      <th>FP</th>
+      <th>VN</th>
+      <th>Sensibilidad</th>
+      <th>Especificidad</th>
+      <th>Precisión</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Perú</td>
+      <td>0.3</td>
+      <td>11212</td>
+      <td>2130</td>
+      <td>7792</td>
+      <td>8380</td>
+      <td>0.840</td>
+      <td>0.518</td>
+      <td>0.590</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>0.4</td>
+      <td>9447</td>
+      <td>3895</td>
+      <td>4096</td>
+      <td>12076</td>
+      <td>0.708</td>
+      <td>0.747</td>
+      <td>0.698</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>0.5</td>
+      <td>8233</td>
+      <td>5109</td>
+      <td>2604</td>
+      <td>13568</td>
+      <td>0.617</td>
+      <td>0.839</td>
+      <td>0.760</td>
+    </tr>
+    <tr>
+      <td>Perú</td>
+      <td>0.6</td>
+      <td>6993</td>
+      <td>6349</td>
+      <td>1565</td>
+      <td>14607</td>
+      <td>0.524</td>
+      <td>0.903</td>
+      <td>0.817</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>0.3</td>
+      <td>281</td>
+      <td>76</td>
+      <td>98</td>
+      <td>291</td>
+      <td>0.787</td>
+      <td>0.748</td>
+      <td>0.741</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>0.4</td>
+      <td>279</td>
+      <td>78</td>
+      <td>81</td>
+      <td>308</td>
+      <td>0.782</td>
+      <td>0.792</td>
+      <td>0.775</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>0.5</td>
+      <td>279</td>
+      <td>78</td>
+      <td>81</td>
+      <td>308</td>
+      <td>0.782</td>
+      <td>0.792</td>
+      <td>0.775</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>0.6</td>
+      <td>278</td>
+      <td>79</td>
+      <td>75</td>
+      <td>314</td>
+      <td>0.779</td>
+      <td>0.807</td>
+      <td>0.788</td>
+    </tr>
+  </tbody>
+</table></div>
+<p><b>Qué se ve:</b> con umbral 0,5 se detecta el 62 % de los hogares sin agua
+del Perú y el 78 % de Puno.</p>
+<p><b>Qué significa:</b> bajar el umbral detecta más hogares sin agua, pero aumenta las falsas alarmas.
+Esta tabla usa un Random Forest con mínimo 20 hogares por hoja, por lo que puede diferir un poco del gráfico anterior.</p></section><section id="regiones"><h2>10. Desempeño por región</h2><div class="scroll"><table class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Región</th>
+      <th>Hogares</th>
+      <th>% sin agua</th>
+      <th>AUC</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Ica</td>
+      <td>1132</td>
+      <td>85.7</td>
+      <td>0.469</td>
+    </tr>
+    <tr>
+      <td>Tumbes</td>
+      <td>904</td>
+      <td>92.3</td>
+      <td>0.479</td>
+    </tr>
+    <tr>
+      <td>Huancavelica</td>
+      <td>1226</td>
+      <td>27.1</td>
+      <td>0.482</td>
+    </tr>
+    <tr>
+      <td>Apurímac</td>
+      <td>1147</td>
+      <td>37.0</td>
+      <td>0.551</td>
+    </tr>
+    <tr>
+      <td>Tacna</td>
+      <td>1030</td>
+      <td>54.3</td>
+      <td>0.580</td>
+    </tr>
+    <tr>
+      <td>Lambayeque</td>
+      <td>1091</td>
+      <td>69.9</td>
+      <td>0.591</td>
+    </tr>
+    <tr>
+      <td>Madre de Dios</td>
+      <td>1040</td>
+      <td>25.9</td>
+      <td>0.599</td>
+    </tr>
+    <tr>
+      <td>Huánuco</td>
+      <td>1167</td>
+      <td>31.4</td>
+      <td>0.614</td>
+    </tr>
+    <tr>
+      <td>Cajamarca</td>
+      <td>1108</td>
+      <td>32.8</td>
+      <td>0.623</td>
+    </tr>
+    <tr>
+      <td>Lima</td>
+      <td>3812</td>
+      <td>20.7</td>
+      <td>0.624</td>
+    </tr>
+    <tr>
+      <td>Ayacucho</td>
+      <td>1347</td>
+      <td>27.2</td>
+      <td>0.628</td>
+    </tr>
+    <tr>
+      <td>Loreto</td>
+      <td>676</td>
+      <td>71.8</td>
+      <td>0.639</td>
+    </tr>
+    <tr>
+      <td>Callao</td>
+      <td>1113</td>
+      <td>29.6</td>
+      <td>0.644</td>
+    </tr>
+    <tr>
+      <td>Ucayali</td>
+      <td>1030</td>
+      <td>79.1</td>
+      <td>0.650</td>
+    </tr>
+    <tr>
+      <td>Arequipa</td>
+      <td>1073</td>
+      <td>18.8</td>
+      <td>0.683</td>
+    </tr>
+    <tr>
+      <td>Moquegua</td>
+      <td>1145</td>
+      <td>35.9</td>
+      <td>0.690</td>
+    </tr>
+    <tr>
+      <td>Junín</td>
+      <td>1109</td>
+      <td>53.5</td>
+      <td>0.691</td>
+    </tr>
+    <tr>
+      <td>Áncash</td>
+      <td>1064</td>
+      <td>45.1</td>
+      <td>0.701</td>
+    </tr>
+    <tr>
+      <td>Cusco</td>
+      <td>1125</td>
+      <td>39.2</td>
+      <td>0.736</td>
+    </tr>
+    <tr>
+      <td>Piura</td>
+      <td>1027</td>
+      <td>84.7</td>
+      <td>0.752</td>
+    </tr>
+    <tr>
+      <td>Amazonas</td>
+      <td>1243</td>
+      <td>33.4</td>
+      <td>0.761</td>
+    </tr>
+    <tr>
+      <td>San Martín</td>
+      <td>1113</td>
+      <td>57.9</td>
+      <td>0.779</td>
+    </tr>
+    <tr>
+      <td>Puno</td>
+      <td>746</td>
+      <td>55.8</td>
+      <td>0.780</td>
+    </tr>
+    <tr>
+      <td>La Libertad</td>
+      <td>1123</td>
+      <td>78.9</td>
+      <td>0.789</td>
+    </tr>
+    <tr>
+      <td>Pasco</td>
+      <td>923</td>
+      <td>36.2</td>
+      <td>0.806</td>
+    </tr>
+  </tbody>
+</table></div><figure><img src="figuras/10_auc_regiones.png" alt="AUC por región"><figcaption><b>AUC por región.</b></figcaption></figure><p><b>Qué se ve:</b> El mejor valor está en Pasco (0,806) y el peor en Ica (0,469).</p><p><b>Qué significa:</b> Un buen promedio nacional no garantiza el mismo desempeño en todas las regiones. Un AUC de 0,5 o menos equivale a no distinguir mejor que el azar.</p></section><section id="conclusiones"><h2>11. Conclusiones</h2>
+<ol><li>La forma de dividir los datos cambia la conclusión: 0,834 frente a 0,790 en Random Forest.</li>
+<li>Con datos agrupados por zonas, la validación cruzada debe respetar esos grupos.</li>
+<li>Más complejidad no es mejor: el árbol profundo memoriza.</li>
+<li>En Puno, la falta de agua todo el día es sobre todo urbana.</li></ol>
+<h3>Limitaciones</h3>
+<ul><li>Solo incluye hogares a los que se hizo la pregunta SH42.</li>
+<li>Los modelos no usan ponderación.</li>
+<li>Se analiza un solo año; no se puede hablar de cambios en el tiempo.</li>
+<li>Puno tiene 746 hogares en la muestra analizada.</li></ul></section><section id="reproducir"><h2>12. Cómo reproducirlo</h2>
+<pre>git clone https://github.com/zuleeex/agua-puno-cv.git
+cd agua-puno-cv
+py -m pip install -r requirements.txt
+py 01_carga_union.py
+py 02_limpieza.py
+py 03_exploracion.py
+py 04_modelos.py
+py 05_validacion.py
+py 06_esquema_pliegues.py
+py 07_tablas.py
+py 08_informe_web.py</pre></section><section id="referencias"><h2>Referencias</h2>
+<ul><li>Torres Cruz, F. (2026). <i>Validación cruzada</i> (guía del curso). FINESI, UNA Puno.</li>
+<li>Instituto Nacional de Estadística e Informática. ENDES 2025.</li>
+<li>Breiman, L. (2001). Random forests. <i>Machine Learning, 45</i>, 5–32.</li>
+<li>Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. <i>JMLR, 12</i>, 2825–2830.</li>
+<li>Roberts, D. R. et al. (2017). Cross-validation strategies for data with temporal, spatial, hierarchical,
+or phylogenetic structure. <i>Ecography, 40</i>, 913–929.</li></ul></section></main>
+<footer>UNA Puno · FINESI · 2026</footer></body></html>
